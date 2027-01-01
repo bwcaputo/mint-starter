@@ -32,4 +32,4 @@ Project status is a frontmatter field, not a tag. It takes exactly one of four v
 - `shipped`: delivered and kept for reference.
 - `archived`: wound down.
 
-`status` appears only on project hubs.
+Only project hubs use these project statuses. Session summaries use `new` or `filed` to track filing.

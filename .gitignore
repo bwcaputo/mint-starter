@@ -16,6 +16,9 @@
 # Runner state, if you run automation from inside the repo while testing
 automation/state/
 automation/logs/
+automation/run/
+__pycache__/
+*.pyc
 
 # OS noise
 .DS_Store

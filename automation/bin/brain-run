@@ -2,16 +2,15 @@
 # brain-run: run one scheduled vault job as a headless agent session.
 #
 #   Usage:   brain-run <job-name>         prompt: $BASE/prompts/<job-name>.md
-#   Config:  $BASE/brain.env              VAULT, ENGINE, TIMEOUT, NTFY_TOPIC
+#   Config:  $BASE/brain.env              VAULT, ENGINE, TIMEOUT, AUTO_PUSH, NTFY_TOPIC
 #   Logs:    $BASE/logs/<job>/<UTC stamp>.log
 #   Status:  $BASE/state/<job>.status, history.log, failures.log
 #
 # The job prompt tells the agent to start its final message with OK:, NOTHING NEW:,
-# DEFERRED: or FAILED:. This script turns that word into the run's status, commits
-# what the run changed, and alerts only on failure.
+# DEFERRED: or FAILED:. A successful real job needs a nonempty audit note.
+# Commit locally by default. Mock runs skip Git and phone alerts entirely.
 #
-# The agent gets write access to the vault and an empty scratch folder. Git stays
-# with this script. Changing vendors means changing ENGINE.
+# Run this copy outside the vault. The runner handles version control.
 set -uo pipefail
 
 JOB="${1:?usage: brain-run <job-name>}"
@@ -19,17 +18,18 @@ BASE="${BRAIN_BASE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 # brain.env supplies the defaults. A value set on the command line wins, so
 # "ENGINE=codex brain-run weekly-review" runs one job on another engine.
-for _v in VAULT ENGINE TIMEOUT NTFY_TOPIC LOCK_WAIT; do
+for _v in VAULT ENGINE TIMEOUT AUTO_PUSH NTFY_TOPIC LOCK_WAIT; do
   eval "_env_$_v=\"\${$_v-}\""
 done
 # shellcheck disable=SC1091
 [ -f "$BASE/brain.env" ] && . "$BASE/brain.env"
-for _v in VAULT ENGINE TIMEOUT NTFY_TOPIC LOCK_WAIT; do
+for _v in VAULT ENGINE TIMEOUT AUTO_PUSH NTFY_TOPIC LOCK_WAIT; do
   eval "[ -n \"\$_env_$_v\" ] && $_v=\"\$_env_$_v\""
 done
 
 VAULT="${VAULT:-}"
 ENGINE="${ENGINE:-mock}"
+AUTO_PUSH="${AUTO_PUSH:-0}"
 TIMEOUT="${TIMEOUT:-40m}"
 LOCK_WAIT="${LOCK_WAIT:-2700}"                 # seconds to wait for another job
 PROMPT="${BRAIN_PROMPT:-$BASE/prompts/$JOB.md}" # BRAIN_PROMPT: one-off override for backfills
@@ -41,7 +41,7 @@ LOGDIR="$BASE/logs/$JOB"
 LOG="$LOGDIR/$STAMP.log"
 RAW="$LOGDIR/$STAMP.raw"      # whatever the engine printed
 MSG="$LOGDIR/$STAMP.msg"      # the agent's final message
-RUNDIR="$BASE/run/$JOB"       # empty scratch folder the agent starts in
+RUNDIR="$BASE/run/$JOB"       # per-job scratch folder
 LOCKDIR="$BASE/state/vault.lock.d"
 mkdir -p "$LOGDIR" "$BASE/state" "$RUNDIR"
 
@@ -60,7 +60,7 @@ finish() {  # finish <OK|DEFERRED|FAILED|CRASHED> <one-line detail>
   if [ "$status" = FAILED ] || [ "$status" = CRASHED ]; then
     printf '%s %s %s %s\n' "$(now)" "$JOB" "$status" "$detail" >>"$BASE/state/failures.log"
     # Optional phone alert: set NTFY_TOPIC in brain.env to an ntfy.sh topic name.
-    if [ -n "${NTFY_TOPIC:-}" ] && command -v curl >/dev/null; then
+    if [ "$ENGINE" != mock ] && [ -n "${NTFY_TOPIC:-}" ] && command -v curl >/dev/null; then
       curl -fsS -m 20 -H "Title: vault job $JOB $status" -d "$detail" \
         "https://ntfy.sh/$NTFY_TOPIC" >/dev/null 2>&1 || log "ntfy alert failed"
     fi
@@ -77,11 +77,10 @@ with_timeout() {  # GNU timeout where available; macOS ships without it
   else log "no timeout command found, running without a time limit"; "$@"; fi
 }
 
-is_git() { git -C "$VAULT" rev-parse --is-inside-work-tree >/dev/null 2>&1; }
-has_remote() { git -C "$VAULT" remote get-url origin >/dev/null 2>&1; }
-branch() { git -C "$VAULT" rev-parse --abbrev-ref HEAD 2>/dev/null; }
-tracking() { git -C "$VAULT" rev-parse --verify -q "refs/remotes/origin/$(branch)" >/dev/null 2>&1; }
-dirty() { [ -n "$(git -C "$VAULT" status --porcelain 2>/dev/null)" ]; }
+read_changes() {
+  changes="$(git -C "$VAULT" status --porcelain --untracked-files=normal 2>>"$LOG")" \
+    || finish FAILED "cannot check vault changes, see $LOG"
+}
 sed_safe() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }   # escape for a sed replacement
 
 # ---- checks -------------------------------------------------------------------------
@@ -114,23 +113,21 @@ done
 HOLDING_LOCK=1
 echo $$ >"$LOCKDIR/pid"
 
-# ---- start from a clean, current tree ---------------------------------------------------
-if is_git; then
-  if dirty; then
-    # Keep the owner's in-progress edits out of the job's commit.
-    git -C "$VAULT" add -A >>"$LOG" 2>&1
-    git -C "$VAULT" commit -q -m "backup: uncommitted changes before $JOB ($TODAY)" >>"$LOG" 2>&1 \
-      || finish FAILED "could not commit existing changes before the run, see $LOG"
+# ---- leave existing edits and remote branches alone ------------------------------------
+git_vault=0
+if [ "$ENGINE" != mock ]; then
+  if prefix="$(git -C "$VAULT" rev-parse --show-prefix 2>/dev/null)"; then
+    [ -z "$prefix" ] || finish DEFERRED "vault is inside another repository; use a dedicated vault repository"
+    git_vault=1
+    read_changes
+    [ -z "$changes" ] || finish DEFERRED "vault has uncommitted changes; review them before retrying"
+    start_head="$(git -C "$VAULT" rev-parse --verify -q HEAD)"
+    start_branch="$(git -C "$VAULT" symbolic-ref -q HEAD)"
+  elif [ -e "$VAULT/.git" ] || [ "$AUTO_PUSH" = 1 ]; then
+    finish FAILED "cannot access the vault Git repository"
+  else
+    log "vault is not a git repo: running without commits"
   fi
-  if has_remote && tracking; then
-    if ! git -C "$VAULT" pull -q --rebase origin "$(branch)" >>"$LOG" 2>&1; then
-      sleep 30
-      git -C "$VAULT" pull -q --rebase origin "$(branch)" >>"$LOG" 2>&1 \
-        || finish FAILED "git pull failed twice, see $LOG"
-    fi
-  fi
-else
-  log "vault is not a git repo: running without commits (no audit trail, no undo)"
 fi
 
 # ---- build the prompt -----------------------------------------------------------------
@@ -140,8 +137,7 @@ FULL="$LOGDIR/$STAMP.prompt"
         -e "s|{{JOB}}|$(sed_safe "$JOB")|g" >"$FULL"
 
 # ---- run the agent ----------------------------------------------------------------------
-# Each engine starts in an empty scratch folder and gets the vault as its one extra
-# directory, so it cannot edit this script or the prompts.
+# Each agent starts in its job's scratch folder with the vault as an extra directory.
 run_engine() {
   case "$ENGINE" in
     claude)
@@ -158,7 +154,7 @@ run_engine() {
       [ "$(jq -r '.is_error // false' "$RAW" 2>/dev/null)" = true ] && [ "$rc" -eq 0 ] && rc=1
       return "$rc" ;;
     codex)
-      # workspace-write: the agent can edit the scratch folder and the vault. No network.
+      # Request workspace-write for the scratch folder and the vault.
       with_timeout codex exec --cd "$RUNDIR" --add-dir "$VAULT" \
         --sandbox workspace-write --skip-git-repo-check \
         --output-last-message "$MSG" - <"$FULL" >"$RAW" 2>>"$LOG" ;;
@@ -171,12 +167,11 @@ run_engine() {
       jq -r '.response // empty' "$RAW" >"$MSG" 2>/dev/null
       return "$rc" ;;
     mock)
-      # No model call. Proves the schedule, the lock, the logging, the commit and the
-      # alert path. MOCK_WRITE=1 also writes an audit note so you can see the commit.
+      # Exercise the local schedule, lock, logging and status handling.
       if [ "${MOCK_WRITE:-0}" = 1 ]; then
-        mkdir -p "$VAULT/_meta/audits"
+        mkdir -p "$VAULT/_meta/audits" || return 1
         printf -- '---\ncreated: %s\nupdated: %s\ntype: resource\ntags: [meta, audit]\n---\n\n# Mock run of %s\n\nWritten by the mock engine at %s. Safe to delete.\n' \
-          "$TODAY" "$TODAY" "$JOB" "$(now)" >"$VAULT/_meta/audits/$TODAY-mock-$JOB.md"
+          "$TODAY" "$TODAY" "$JOB" "$(now)" >"$VAULT/_meta/audits/$TODAY-mock-$JOB.md" || return 1
       fi
       printf '%s\n' "${MOCK_MESSAGE:-NOTHING NEW: mock engine ran $JOB without calling a model}" >"$MSG" ;;
   esac
@@ -201,26 +196,35 @@ else
   esac
 fi
 
-# ---- commit exactly what this run changed -------------------------------------------------
-if is_git && dirty; then
-  git -C "$VAULT" add -A >>"$LOG" 2>&1
-  if git -C "$VAULT" commit -q -m "$JOB [$status]: $(printf '%s' "$detail" | cut -c1-120) ($TODAY)" >>"$LOG" 2>&1; then
-    log "committed the run's changes"
-  else
-    status=FAILED; detail="run finished but its changes could not be committed, see $LOG"
-  fi
+# ---- leave incomplete work in place for review ------------------------------------------
+if [ "$ENGINE" = mock ] || [ "$status" != OK ]; then finish "$status" "$detail"; fi
+audit="$VAULT/_meta/audits/$TODAY-$JOB.md"
+[ -f "$audit" ] && [ -s "$audit" ] || finish FAILED "missing or empty audit note: $audit"
+[ "$git_vault" = 1 ] || finish OK "$detail"
+
+read_changes
+[ -n "$changes" ] || finish OK "$detail"
+if [ "$(git -C "$VAULT" rev-parse --verify -q HEAD)" != "$start_head" ] ||
+   [ "$(git -C "$VAULT" symbolic-ref -q HEAD)" != "$start_branch" ]; then
+  finish FAILED "vault revision changed during the run; review local edits"
 fi
-if is_git && has_remote; then
-  ahead=1
-  if tracking && [ -z "$(git -C "$VAULT" log "origin/$(branch)..HEAD" --oneline 2>/dev/null)" ]; then ahead=0; fi
-  if [ "$ahead" = 1 ]; then
-    if { ! tracking || git -C "$VAULT" pull -q --rebase origin "$(branch)" >>"$LOG" 2>&1; } \
-       && git -C "$VAULT" push -q -u origin "$(branch)" >>"$LOG" 2>&1; then
-      log "pushed"
-    else
-      status=FAILED; detail="changes are committed locally but the push failed, see $LOG"
-    fi
-  fi
+
+# Never include a backlog of local commits in a scheduled push.
+if [ "$AUTO_PUSH" = 1 ]; then
+  [ -n "$start_branch" ] && [ -n "$start_head" ] || finish FAILED "set up a branch on origin before enabling AUTO_PUSH"
+  remote="$(git -C "$VAULT" ls-remote --exit-code --refs origin "$start_branch" 2>>"$LOG")" \
+    || finish FAILED "cannot check the branch on origin; review local edits"
+  [ "${remote%%[[:space:]]*}" = "$start_head" ] || finish FAILED "local and origin branches differ; review local edits and sync manually"
+fi
+
+git -C "$VAULT" add -A -- . >>"$LOG" 2>&1 || finish FAILED "could not stage changes, see $LOG"
+git -C "$VAULT" commit -q -m "$JOB [$status]: $(printf '%s' "$detail" | cut -c1-120) ($TODAY)" >>"$LOG" 2>&1 \
+  || finish FAILED "could not commit changes, see $LOG"
+log "committed locally"
+if [ "$AUTO_PUSH" = 1 ]; then
+  git -C "$VAULT" push -q origin "HEAD:$start_branch" >>"$LOG" 2>&1 \
+    || finish FAILED "changes are committed locally but the push failed, see $LOG"
+  log "pushed"
 fi
 
 finish "$status" "$detail"

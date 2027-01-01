@@ -48,7 +48,7 @@ Each item is one line: `type | what happened | where it belongs`. Types are `dec
 
 The `file-drops` job in `automation/prompts/` reads every drop with `status: new`, checks each item against what the vault already holds, writes the new ones to the right notes, and sets the drop to `filed`. It records each drop in `filed-drops.md`, which is the source of truth for what has been processed.
 
-You can also file drops by hand. Move each item to its note and add a line to the ledger.
+You can also file a summary by hand. Copy each item into the relevant note, mark the summary `status: filed` and add a line to the ledger. A new chat only sees what you share with it.
 
 ## Limits
 

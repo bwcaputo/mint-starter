@@ -1,41 +1,36 @@
-# Level 1: notes only
+# Level 1. Set up your notes
 
-About 15 minutes. No AI tool and no coding. You finish with an organized notes folder on your own computer that any AI can read later.
+Allow about 15 minutes. You can do this without an AI account or any coding.
 
-## 1. Get the folder
+## 1. Get your own copy
 
-On the GitHub page for this kit, click the green **Code** button, then **Download ZIP**. Unzip it somewhere you will keep it, such as your Documents folder. Rename the folder if you like.
+On the kit's GitHub page, choose **Code** → **Download ZIP**. Unzip it somewhere private. Open the folder that contains `00-Inbox` and `10-Projects`.
 
-If you already use GitHub and want a private backup from day one, click **Use this template** instead and make your copy private.
+The seven numbered folders each have an `_about.md` note explaining what goes there. Read [the privacy rules](../_meta/privacy-rules.md) before adding personal information.
 
-## 2. Open it in Obsidian
+## 2. Choose an editor
 
-Obsidian is a free app for reading and writing notes that are stored as plain text files. Download it from [obsidian.md](https://obsidian.md), open it, choose **Open folder as vault**, and pick the folder from step 1.
+I use [Obsidian](https://obsidian.md). Choose **Open folder as vault** and select the folder from step 1. A vault is what Obsidian calls your notes folder.
 
-You will see eight folders on the left. Each one has a short `_about` note that says what belongs in it.
+You can also open the `.md` files in a plain text editor. Keep the `.md` extension when you save them.
 
 ## 3. Make today's note
 
-Click **Open today's daily note** in the left-hand strip of icons. A note named with today's date appears in `60-Daily-Notes`, already laid out from the template.
+**In Obsidian**, click **Open today's daily note** on the left. If the icon is missing, open **Settings** → **Core plugins** and turn on **Daily notes**.
 
-If you don't see that icon, go to Settings, then Core plugins, and turn on **Daily notes**.
+**In a text editor**, copy [the daily template](../_meta/templates/daily-note.md) into `60-Daily-Notes`. Name the copy with today's date, such as `2027-01-15.md`. Replace `{{date}}` with the date and `{{date:dddd}}` with the weekday.
 
-Write three things you are working on under "Top 3."
+Write three things you're working on under **Top 3**.
 
-## 4. Make your first real notes
+## 4. Make your first project
 
-- **A project.** In `10-Projects`, make a folder named for the project and a note inside it with the same name. Copy the contents of `_meta/templates/project-hub` into it and fill it in.
-- **A person.** In `50-People`, make a note named `First-Last` for someone on that project. Copy in `_meta/templates/person`.
-- **A link.** In the project note, type `[[` and start typing the person's name. Pick it from the list. That link is what connects your notes, and it is what the picture on the front page is made of.
+1. Copy [the project template](../_meta/templates/project-hub.md) into a new project folder. Give the folder and note the same name, such as `10-Projects/Garden-Plan/Garden-Plan.md`.
+2. Copy [the person template](../_meta/templates/person.md) into `50-People` and name it for someone on the project, such as `Alex-Rivera.md`.
+3. Fill in the dates, tags and names on both copies. Link the project to `[[Alex-Rivera]]` and the person to `[[Garden-Plan]]`. In Obsidian, type `[[` to choose a note. Remove any unused example links or placeholders.
+4. In [active focus](../_meta/active-focus.md), replace `[[Example-Project]]` with your project link and update this week's priorities. AI agents read this note first.
 
-Then delete `10-Projects/Example-Project` and `50-People/Sam-Example`.
+Keep the sample project and Sam Example for the [two-chat exercise](level-2-add-an-ai.md). When you're done, you can delete `10-Projects/Example-Project/` and `50-People/Sam-Example.md` from your copy.
 
 ## 5. Back it up
 
-The folder is ordinary files, so any backup works: an external drive, a cloud drive you trust, or a private GitHub repository. Keep it private. These are your working notes.
-
-## What you have now
-
-Notes that belong to you, in a layout an AI can follow. Nothing in them depends on any AI company. When you want an assistant to read them, go to [Level 2](level-2-add-an-ai.md).
-
-Two habits make the rest work. Write in the daily note every working day, and read `_meta/privacy-rules.md` once so you know what stays out.
+Back up the folder to an external drive, a cloud drive you trust or a private GitHub repository. Keep your working copy private.

@@ -201,10 +201,10 @@ def check(vault):
                         errors.append((rel, f"frontmatter is missing '{key}'"))
                 for key in ("created", "updated"):
                     value = fm.get(key)
-                    if isinstance(value, str) and not DATE_RE.match(value):
+                    if key in fm and (not isinstance(value, str) or not DATE_RE.match(value)):
                         errors.append((rel, f"'{key}' is not a YYYY-MM-DD date: {value}"))
                 kind = fm.get("type")
-                if isinstance(kind, str) and kind not in TYPES:
+                if "type" in fm and (not isinstance(kind, str) or kind not in TYPES):
                     errors.append((rel, f"unknown type '{kind}'"))
                 tags = fm.get("tags")
                 if isinstance(tags, list) and len(tags) > MAX_TAGS:
@@ -214,7 +214,7 @@ def check(vault):
                           and parts[2][:-3] == parts[1])
                 if is_hub:
                     status = fm.get("status")
-                    if status not in STATUSES:
+                    if not isinstance(status, str) or status not in STATUSES:
                         errors.append((rel, f"project hub needs status in {sorted(STATUSES)}, found: {status!r}"))
 
         if in_templates:

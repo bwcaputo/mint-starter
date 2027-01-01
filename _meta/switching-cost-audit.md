@@ -51,20 +51,18 @@ Mark "Proven" as yes only when you have done it. "It is just Markdown" is an ass
 
 ## Reading the result
 
-Count the rows where "Depends on" names a single vendor and "Proven" is no. Those rows are your switching cost. In most setups they sit in layer 3.
+Count the rows where "Depends on" names a single vendor and "Proven" is no. Those rows show where a switch still needs testing. Add up the estimated time separately and flag anything you would lose.
 
 Then decide, row by row, whether to accept the dependency, add a second path, or move the part into plain text. Accepting it is a fine answer when you have written it down.
 
-## Example: the vault this starter came from, January 2027
+## Example from my own notes, January 2027
 
-| Part | Depends on | Proven | Cost to move |
-|---|---|---|---|
-| More than 970 Markdown files | Nothing. Git repo the owner controls | Yes. A second vendor's agent has written to it, and an earlier import brought in 376 conversations from another provider | An afternoon |
-| Search index | A local embedding model on a home server | Yes. The embedding model was swapped once already | None |
-| 8 job prompts | Plain text, written with one vendor's tool names | No. Never run on another engine | Hours per prompt |
-| Runner | One command names the vendor's CLI | No | An hour, untested |
-| Email, calendar and spreadsheet access | One vendor's login. 3 of the 8 jobs need it | No | Days. New connectors, new auth |
-| Login for unattended jobs | One vendor. Expires about every 30 days | No | Lapsed twice. Jobs stopped for 5 days, then 8 |
-| Capture inbox | One vendor's hosted page, plus a plain-file fallback | Partly. The file fallback has been used by a second agent | An hour |
+| Part | What I've tried | What I still need to check |
+| --- | --- | --- |
+| 970+ plain text notes | Claude and Codex have both read and updated notes in the same folder. | How long it would take to switch the whole setup. |
+| Search | I run it on a server at home. | Whether another assistant can use it the way I need. |
+| Eight scheduled routines | I've only run them on Claude. | Which prompts and settings another tool would need. |
+| Email, calendar and spreadsheet access | Three routines need these connections through my Claude login. | How to reconnect each service with another assistant. |
+| Sign-in | All eight routines stopped for about five days in November and eight days in December when my login expired. | How to detect a lapse and restore service sooner. |
 
-The notes and the search index would move without loss. The integrations would not, and the only outages so far came from that layer.
+These are my own routines. The starter includes four experimental examples.

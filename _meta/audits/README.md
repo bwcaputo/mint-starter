@@ -7,7 +7,7 @@ tags: [meta, audit]
 
 # Audits
 
-Every unattended run leaves one note here: `YYYY-MM-DD-{job}.md`. The vault's own record is how you know a job ran and what it touched.
+A completed job needs a note for that day, named `YYYY-MM-DD-{job}.md`. The vault's own record is how you know a job ran and what it touched.
 
 ## What an audit note holds
 
@@ -17,8 +17,8 @@ Every unattended run leaves one note here: `YYYY-MM-DD-{job}.md`. The vault's ow
 
 ## Retention
 
-Jobs never delete anything, including their own old audit notes. Prune this folder by hand when it gets long. Git keeps the history either way.
+The prompts tell jobs to leave old audits in place. Review them by hand when this folder gets long. Git preserves the versions you commit.
 
 ## Checking that jobs are running
 
-Look here, not at the scheduler. A scheduler can report success for a run that wrote nothing. A missing audit note for a day the job was due means the job did not do its work.
+Compare the audit with the runner's `state/history.log`. A skipped or failed run may have no audit. A repeat run on the same day may reuse the existing audit. Check the actual changes before relying on a report.

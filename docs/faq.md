@@ -2,27 +2,27 @@
 
 ## Do I need to know how to code?
 
-No for Level 1, and no for the first way in Level 2. Pointing an agent at the folder needs a terminal. Scheduled routines need a terminal and a scheduler.
+You can start with a text editor and a chat app. The optional agent and scheduling guides use a terminal.
 
 ## What does it cost?
 
-This kit is free. Obsidian is free to download and use, and its paid add-ons are optional. Level 1 needs no AI subscription. After that you use whatever AI tool you already pay for.
+This kit is free. Obsidian is free to download and use, and its paid add-ons are optional. Level 1 needs no AI subscription. AI services have their own plans and usage limits.
 
 ## Does the AI company see my notes?
 
-It sees the notes you give it. When an AI reads a note, that text is sent to the company that runs the AI.
+If you attach a note to a cloud chat, the service receives it. A connected agent may read other files in the folder you give it.
 
-Keeping notes as your own files does not hide them from the tool you choose. It changes who decides. You pick which tool reads which notes, you can see every change it makes, and you can move to another tool without asking anyone for your data.
+For a first try, use the sample project. Check the [privacy rules](../_meta/privacy-rules.md) before sharing your own notes.
 
 For notes no company should see, the option is an AI model that runs on your own computer. That is beyond this kit.
 
 ## Why not use the memory built into my AI app?
 
-Use both if you like. Built-in memory is convenient, and it belongs to that product. This folder belongs to you. You can read it, back it up, see what changed and when, and hand the same notes to a different tool.
+Use both if you like. Built-in memory is convenient, and it belongs to that product. This folder belongs to you. You can read it, back it up, and hand the same notes to a different tool.
 
 ## Am I locked into Obsidian?
 
-No. The notes are Markdown, which is plain text with a few symbols for headings and links. Any text editor opens them. Obsidian is a good viewer for them and nothing more is required of it.
+No. Markdown is plain text with a few symbols for headings and links. You can open the notes with a text editor. The optional desktop connection in the [MCP guide](../mcp/README.md) needs Obsidian.
 
 ## What should never go in?
 
@@ -30,11 +30,11 @@ Passwords and keys, government ID and bank numbers, home addresses, medical deta
 
 ## Should my copy be public?
 
-No. This starter is public because it has no notes in it. Your copy holds your work, so keep its repository private, or keep it off GitHub entirely.
+Keep your copy private. The public starter contains example notes. You can download a ZIP and keep your working notes off GitHub entirely.
 
 ## Does it work on Windows?
 
-Levels 1 and 2 work the same on Windows, Mac and Linux. The scheduled-job runner is a bash script, so on Windows it runs under WSL.
+The text files work on Windows, macOS and Linux. The experimental scheduler uses Bash. On Windows, follow the setup steps inside Windows Subsystem for Linux (WSL).
 
 ## Can I use it on my phone?
 
@@ -42,8 +42,8 @@ Obsidian has phone apps. Getting the same folder onto your phone needs a sync me
 
 ## What if an AI writes something wrong into my notes?
 
-If the folder is in git, every change is recorded and can be undone. That is the main reason to turn on version control in step 3 of the README. The scheduled runner makes one commit per run for the same reason.
+Review edits and restore from a backup if needed. Git lets you recover versions you've committed. The [experimental runner](../automation/README.md) leaves unsuccessful runs for you to review and keeps successful commits local by default.
 
 ## Is there support?
 
-No. This is one person's working setup with the personal notes removed. It is MIT licensed, so change anything.
+I don't offer support. This kit is a simplified version of my own setup, released under the [MIT License](../LICENSE).

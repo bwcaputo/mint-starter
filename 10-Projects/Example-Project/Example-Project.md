@@ -8,11 +8,11 @@ tags: [example]
 
 # Example Project
 
-A placeholder hub that shows the shape. Delete this folder once you have a real project.
+Use this sample for the two-chat exercise. Before removing the sample project, replace its link in `_meta/active-focus.md` with your own project's name.
 
 ## Status
 
-2027-01-01: vault created from the starter. No work yet.
+2027-01-01. The team is choosing a time for its first project review.
 
 ## People
 
@@ -32,8 +32,8 @@ A placeholder hub that shows the shape. Delete this folder once you have a real 
 
 ## Next actions
 
-- [ ] Run the first-run prompt from the README.
-- [ ] Run `python3 tools/vault_check.py`.
+- [ ] Choose a time for the project review.
+- [ ] Share the decision with Sam.
 
 ## Connects to
 

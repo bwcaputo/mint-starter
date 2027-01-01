@@ -52,7 +52,7 @@ status: active | on-hold | shipped | archived   # project hubs only
 
 Update `updated` when the body changes in substance. Don't bump it for typo fixes.
 
-`status` lives only on the project hub. Other notes in the project folder inherit it.
+Project `status` lives on the project hub. Other project notes inherit it. Session summaries use a separate filing status of `new` or `filed`.
 
 When a newer note replaces an older one, keep the old text and add `superseded_by: "[[New-Note]]"` to the old note.
 
@@ -95,8 +95,8 @@ Use `40-Archive/` for loose material that never belonged to a project.
 
 Scheduled jobs follow four rules.
 
-1. **One writer at a time.** The runner holds a local lock. If jobs run on more than one machine, they also use the lock files in `automation-locks/`.
-2. **Every run leaves a record.** Each job writes `audits/YYYY-MM-DD-{job}.md` saying what it changed.
+1. **One writer at a time.** Use one scheduler and one copy of the runner per vault. Its local lock coordinates jobs that share that copy.
+2. **Check the result.** Each completed job needs `_meta/audits/YYYY-MM-DD-{job}.md`. Check the runner's status log for failed and deferred runs.
 3. **Jobs never delete and never move folders.** They list candidates. The owner decides.
 4. **Jobs are idempotent.** Running one twice leaves the vault in the same state as running it once.
 
