@@ -1,0 +1,22 @@
+# Obsidian per-machine state
+.obsidian/workspace*
+.obsidian/plugins/*/data.json
+.trash/
+
+# Local search and embedding indexes
+.smart-env/
+
+# Secrets never belong in a vault. These patterns are a backstop, not a plan.
+.env
+*.env
+!automation/brain.env.example
+*.key
+*.pem
+
+# Runner state, if you run automation from inside the repo while testing
+automation/state/
+automation/logs/
+
+# OS noise
+.DS_Store
+Thumbs.db
