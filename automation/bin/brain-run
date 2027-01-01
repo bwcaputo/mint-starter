@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# brain-run: run one scheduled vault job as a headless agent session.
+#
+#   Usage:   brain-run <job-name>         prompt: $BASE/prompts/<job-name>.md
+#   Config:  $BASE/brain.env              VAULT, ENGINE, TIMEOUT, NTFY_TOPIC
+#   Logs:    $BASE/logs/<job>/<UTC stamp>.log
+#   Status:  $BASE/state/<job>.status, history.log, failures.log
+#
+# The job prompt tells the agent to start its final message with OK:, NOTHING NEW:,
+# DEFERRED: or FAILED:. This script turns that word into the run's status, commits
+# what the run changed, and alerts only on failure.
+#
+# The agent gets write access to the vault and an empty scratch folder. Git stays
+# with this script. Changing vendors means changing ENGINE.
+set -uo pipefail
+
+JOB="${1:?usage: brain-run <job-name>}"
+BASE="${BRAIN_BASE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
+# brain.env supplies the defaults. A value set on the command line wins, so
+# "ENGINE=codex brain-run weekly-review" runs one job on another engine.
+for _v in VAULT ENGINE TIMEOUT NTFY_TOPIC LOCK_WAIT; do
+  eval "_env_$_v=\"\${$_v-}\""
+done
+# shellcheck disable=SC1091
+[ -f "$BASE/brain.env" ] && . "$BASE/brain.env"
+for _v in VAULT ENGINE TIMEOUT NTFY_TOPIC LOCK_WAIT; do
+  eval "[ -n \"\$_env_$_v\" ] && $_v=\"\$_env_$_v\""
+done
+
+VAULT="${VAULT:-}"
+ENGINE="${ENGINE:-mock}"
+TIMEOUT="${TIMEOUT:-40m}"
+LOCK_WAIT="${LOCK_WAIT:-2700}"                 # seconds to wait for another job
+PROMPT="${BRAIN_PROMPT:-$BASE/prompts/$JOB.md}" # BRAIN_PROMPT: one-off override for backfills
+PREAMBLE="$BASE/prompts/_preamble.md"
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+TODAY="$(date +%F)"
+LOGDIR="$BASE/logs/$JOB"
+LOG="$LOGDIR/$STAMP.log"
+RAW="$LOGDIR/$STAMP.raw"      # whatever the engine printed
+MSG="$LOGDIR/$STAMP.msg"      # the agent's final message
+RUNDIR="$BASE/run/$JOB"       # empty scratch folder the agent starts in
+LOCKDIR="$BASE/state/vault.lock.d"
+mkdir -p "$LOGDIR" "$BASE/state" "$RUNDIR"
+
+now() { date -u +%FT%TZ; }
+log() { printf '%s %s\n' "$(now)" "$*" >>"$LOG"; }
+
+HOLDING_LOCK=0
+release_lock() { [ "$HOLDING_LOCK" = 1 ] && rm -rf "$LOCKDIR"; HOLDING_LOCK=0; }
+trap release_lock EXIT
+
+finish() {  # finish <OK|DEFERRED|FAILED|CRASHED> <one-line detail>
+  local status="$1" detail="$2"
+  printf '%s %s %s\n' "$(now)" "$status" "$detail" >"$BASE/state/$JOB.status"
+  printf '%s %s %s %s %s\n' "$(now)" "$JOB" "$ENGINE" "$status" "$detail" >>"$BASE/state/history.log"
+  log "finish: $status $detail"
+  if [ "$status" = FAILED ] || [ "$status" = CRASHED ]; then
+    printf '%s %s %s %s\n' "$(now)" "$JOB" "$status" "$detail" >>"$BASE/state/failures.log"
+    # Optional phone alert: set NTFY_TOPIC in brain.env to an ntfy.sh topic name.
+    if [ -n "${NTFY_TOPIC:-}" ] && command -v curl >/dev/null; then
+      curl -fsS -m 20 -H "Title: vault job $JOB $status" -d "$detail" \
+        "https://ntfy.sh/$NTFY_TOPIC" >/dev/null 2>&1 || log "ntfy alert failed"
+    fi
+  fi
+  find "$LOGDIR" -type f -mtime +60 -delete 2>/dev/null || true   # keep 60 days of logs
+  release_lock
+  if [ "$status" = FAILED ] || [ "$status" = CRASHED ]; then exit 1; fi
+  exit 0
+}
+
+with_timeout() {  # GNU timeout where available; macOS ships without it
+  if command -v timeout >/dev/null; then timeout --signal=INT --kill-after=120 "$TIMEOUT" "$@"
+  elif command -v gtimeout >/dev/null; then gtimeout --signal=INT --kill-after=120 "$TIMEOUT" "$@"
+  else log "no timeout command found, running without a time limit"; "$@"; fi
+}
+
+is_git() { git -C "$VAULT" rev-parse --is-inside-work-tree >/dev/null 2>&1; }
+has_remote() { git -C "$VAULT" remote get-url origin >/dev/null 2>&1; }
+branch() { git -C "$VAULT" rev-parse --abbrev-ref HEAD 2>/dev/null; }
+tracking() { git -C "$VAULT" rev-parse --verify -q "refs/remotes/origin/$(branch)" >/dev/null 2>&1; }
+dirty() { [ -n "$(git -C "$VAULT" status --porcelain 2>/dev/null)" ]; }
+sed_safe() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }   # escape for a sed replacement
+
+# ---- checks -------------------------------------------------------------------------
+[ -n "$VAULT" ] || finish CRASHED "VAULT is not set (see $BASE/brain.env)"
+[ -d "$VAULT" ] || finish CRASHED "vault folder not found: $VAULT"
+[ -f "$PROMPT" ] || finish CRASHED "no prompt at $PROMPT"
+case "$ENGINE" in
+  claude|gemini) command -v jq >/dev/null || finish CRASHED "jq is required for ENGINE=$ENGINE" ;;
+esac
+case "$ENGINE" in
+  claude|codex|gemini) command -v "$ENGINE" >/dev/null || finish CRASHED "$ENGINE is not on PATH" ;;
+  mock) ;;
+  *) finish CRASHED "unknown ENGINE '$ENGINE' (use claude, codex, gemini or mock)" ;;
+esac
+
+# ---- one writer at a time on this machine ---------------------------------------------
+log "waiting for the vault lane"
+waited=0
+until mkdir "$LOCKDIR" 2>/dev/null; do
+  holder="$(cat "$LOCKDIR/pid" 2>/dev/null || true)"
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+    log "clearing a lock left by dead process $holder"; rm -rf "$LOCKDIR"; continue
+  fi
+  if [ -n "$(find "$LOCKDIR" -maxdepth 0 -mmin +180 2>/dev/null)" ]; then
+    log "clearing a lock older than 3 hours"; rm -rf "$LOCKDIR"; continue
+  fi
+  [ "$waited" -ge "$LOCK_WAIT" ] && finish DEFERRED "another job held the vault for ${LOCK_WAIT}s"
+  sleep 20; waited=$((waited + 20))
+done
+HOLDING_LOCK=1
+echo $$ >"$LOCKDIR/pid"
+
+# ---- start from a clean, current tree ---------------------------------------------------
+if is_git; then
+  if dirty; then
+    # Keep the owner's in-progress edits out of the job's commit.
+    git -C "$VAULT" add -A >>"$LOG" 2>&1
+    git -C "$VAULT" commit -q -m "backup: uncommitted changes before $JOB ($TODAY)" >>"$LOG" 2>&1 \
+      || finish FAILED "could not commit existing changes before the run, see $LOG"
+  fi
+  if has_remote && tracking; then
+    if ! git -C "$VAULT" pull -q --rebase origin "$(branch)" >>"$LOG" 2>&1; then
+      sleep 30
+      git -C "$VAULT" pull -q --rebase origin "$(branch)" >>"$LOG" 2>&1 \
+        || finish FAILED "git pull failed twice, see $LOG"
+    fi
+  fi
+else
+  log "vault is not a git repo: running without commits (no audit trail, no undo)"
+fi
+
+# ---- build the prompt -----------------------------------------------------------------
+FULL="$LOGDIR/$STAMP.prompt"
+{ [ -f "$PREAMBLE" ] && cat "$PREAMBLE" && printf '\n\n'; cat "$PROMPT"; } \
+  | sed -e "s|{{VAULT}}|$(sed_safe "$VAULT")|g" -e "s|{{TODAY}}|$TODAY|g" \
+        -e "s|{{JOB}}|$(sed_safe "$JOB")|g" >"$FULL"
+
+# ---- run the agent ----------------------------------------------------------------------
+# Each engine starts in an empty scratch folder and gets the vault as its one extra
+# directory, so it cannot edit this script or the prompts.
+run_engine() {
+  case "$ENGINE" in
+    claude)
+      # acceptEdits pre-approves file edits. Shell and web tools are disallowed outright,
+      # and with --permission-prompts none anything else that would ask is denied.
+      local extra=()
+      [ -f "$BASE/claude-settings.json" ] && extra=(--settings "$BASE/claude-settings.json")
+      ( cd "$RUNDIR" && with_timeout claude -p "$(cat "$FULL")" \
+          --permission-mode acceptEdits --permission-prompts none \
+          --disallowedTools "Bash,WebFetch,WebSearch" \
+          --add-dir "$VAULT" --output-format json "${extra[@]}" </dev/null ) >"$RAW" 2>>"$LOG"
+      local rc=$?
+      jq -r '.result // empty' "$RAW" >"$MSG" 2>/dev/null
+      [ "$(jq -r '.is_error // false' "$RAW" 2>/dev/null)" = true ] && [ "$rc" -eq 0 ] && rc=1
+      return "$rc" ;;
+    codex)
+      # workspace-write: the agent can edit the scratch folder and the vault. No network.
+      with_timeout codex exec --cd "$RUNDIR" --add-dir "$VAULT" \
+        --sandbox workspace-write --skip-git-repo-check \
+        --output-last-message "$MSG" - <"$FULL" >"$RAW" 2>>"$LOG" ;;
+    gemini)
+      # auto_edit pre-approves file edits. Shell commands are not approved.
+      ( cd "$RUNDIR" && with_timeout gemini -p "$(cat "$FULL")" \
+          --include-directories "$VAULT" \
+          --approval-mode auto_edit --output-format json </dev/null ) >"$RAW" 2>>"$LOG"
+      local rc=$?
+      jq -r '.response // empty' "$RAW" >"$MSG" 2>/dev/null
+      return "$rc" ;;
+    mock)
+      # No model call. Proves the schedule, the lock, the logging, the commit and the
+      # alert path. MOCK_WRITE=1 also writes an audit note so you can see the commit.
+      if [ "${MOCK_WRITE:-0}" = 1 ]; then
+        mkdir -p "$VAULT/_meta/audits"
+        printf -- '---\ncreated: %s\nupdated: %s\ntype: resource\ntags: [meta, audit]\n---\n\n# Mock run of %s\n\nWritten by the mock engine at %s. Safe to delete.\n' \
+          "$TODAY" "$TODAY" "$JOB" "$(now)" >"$VAULT/_meta/audits/$TODAY-mock-$JOB.md"
+      fi
+      printf '%s\n' "${MOCK_MESSAGE:-NOTHING NEW: mock engine ran $JOB without calling a model}" >"$MSG" ;;
+  esac
+}
+
+log "starting $ENGINE for $JOB (limit $TIMEOUT)"
+run_engine
+rc=$?
+log "$ENGINE exited $rc"
+
+# ---- read the result ----------------------------------------------------------------------
+first="$(sed -n '/[^[:space:]]/{p;q;}' "$MSG" 2>/dev/null | cut -c1-300)"
+if [ "$rc" -eq 124 ]; then status=FAILED; detail="timed out after $TIMEOUT"
+elif [ "$rc" -ne 0 ]; then status=CRASHED; detail="$ENGINE exit $rc: ${first:-no final message, see $LOG}"
+else
+  case "$first" in
+    OK:*)            status=OK;       detail="${first#OK: }" ;;
+    "NOTHING NEW:"*) status=OK;       detail="$first" ;;
+    DEFERRED:*)      status=DEFERRED; detail="${first#DEFERRED: }" ;;
+    FAILED:*)        status=FAILED;   detail="${first#FAILED: }" ;;
+    *)               status=FAILED;   detail="unrecognized final message: ${first:-empty}" ;;
+  esac
+fi
+
+# ---- commit exactly what this run changed -------------------------------------------------
+if is_git && dirty; then
+  git -C "$VAULT" add -A >>"$LOG" 2>&1
+  if git -C "$VAULT" commit -q -m "$JOB [$status]: $(printf '%s' "$detail" | cut -c1-120) ($TODAY)" >>"$LOG" 2>&1; then
+    log "committed the run's changes"
+  else
+    status=FAILED; detail="run finished but its changes could not be committed, see $LOG"
+  fi
+fi
+if is_git && has_remote; then
+  ahead=1
+  if tracking && [ -z "$(git -C "$VAULT" log "origin/$(branch)..HEAD" --oneline 2>/dev/null)" ]; then ahead=0; fi
+  if [ "$ahead" = 1 ]; then
+    if { ! tracking || git -C "$VAULT" pull -q --rebase origin "$(branch)" >>"$LOG" 2>&1; } \
+       && git -C "$VAULT" push -q -u origin "$(branch)" >>"$LOG" 2>&1; then
+      log "pushed"
+    else
+      status=FAILED; detail="changes are committed locally but the push failed, see $LOG"
+    fi
+  fi
+fi
+
+finish "$status" "$detail"

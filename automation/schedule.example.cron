@@ -1,0 +1,12 @@
+# Example crontab for the four starter jobs. Install with: crontab -e
+# Times are the machine's local time. Adjust the path if you copied automation/ elsewhere.
+#
+# min hour day month weekday  command
+
+# File session drops every evening.
+7 20 * * *    $HOME/brain-automation/bin/brain-run file-drops
+
+# Sunday chain. The runner's lock keeps these from overlapping.
+58 17 * * 0   $HOME/brain-automation/bin/brain-run weekly-review
+0 19 * * 0    $HOME/brain-automation/bin/brain-run archive-sweep
+30 19 * * 0   $HOME/brain-automation/bin/brain-run link-healer
