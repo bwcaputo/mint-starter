@@ -56,7 +56,7 @@ This kit covers layers 1 and 2 and leaves layer 3 out on purpose. When you add c
 1. Click **Use this template** and make your copy private. Clone it.
 2. Open the folder as a vault in [Obsidian](https://obsidian.md).
 3. Turn on version control: the Obsidian Git community plugin on a timer, or plain `git`.
-4. Start `claude`, `codex` or `gemini` inside the folder. Each one loads `AGENTS.md`: Codex directly, Claude Code through `CLAUDE.md`, Gemini CLI through `.gemini/settings.json`.
+4. Start `claude`, `codex` or `gemini` inside the folder. Codex loads `AGENTS.md` directly, and Claude Code loads it through `CLAUDE.md`. Gemini CLI looks for `GEMINI.md` instead, so add `AGENTS.md` to `context.fileName` in `~/.gemini/settings.json` first.
 5. Paste the first-run prompt:
 
    > Read AGENTS.md and _meta/operating-instructions.md. Ask me five questions about my current work, one at a time. Then create one project hub, the people notes it needs, and today's daily note, using the templates. Show me each file path when you finish.

@@ -29,7 +29,7 @@ An agent is an AI tool that can open a folder on your computer and read and chan
 
    > Read AGENTS.md and _meta/operating-instructions.md. Ask me five questions about my current work, one at a time. Then create one project hub, the people notes it needs, and today's daily note, using the templates. Show me each file path when you finish.
 
-The file `AGENTS.md` is the manual. It tells the agent when to read, when to write, how to name things and what never goes in. Codex reads it on its own. Claude Code reaches it through the one-line `CLAUDE.md`. Gemini CLI reaches it through `.gemini/settings.json`. You maintain one set of rules and every tool follows the same ones.
+The file `AGENTS.md` is the manual. It tells the agent when to read, when to write, how to name things and what never goes in. Codex reads it on its own. Claude Code reaches it through the one-line `CLAUDE.md`. Gemini CLI looks for a file named `GEMINI.md` instead, so add `AGENTS.md` to `context.fileName` in its settings file, `~/.gemini/settings.json`, once. You maintain one set of rules and every tool follows the same ones.
 
 To switch tools, start a different one in the same folder. Nothing else changes.
 
